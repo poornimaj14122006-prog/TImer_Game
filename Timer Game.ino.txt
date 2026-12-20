@@ -1,0 +1,279 @@
+
+#include <LiquidCrystal.h>
+
+// LCD connections
+LiquidCrystal lcd(12, 13, A0, A1, A2, A3);
+
+// Push button pins
+const int START_BTN = 2;
+const int REACT_BTN = 3;
+const int RESTART_BTN = 4;
+
+// RGB LED pins
+const int RED = 9;
+const int GREEN = 10;
+const int BLUE = 11;
+
+// Game states
+enum GameState {
+  INITIALIZATION,
+  WAITING,
+  ACTIVE,
+  RESULT,
+  RESTART
+};
+
+GameState state = INITIALIZATION;
+
+// Timing variables
+unsigned long waitStart = 0;
+unsigned long randomDelay = 0;
+unsigned long reactionStart = 0;
+unsigned long reactionTime = 0;
+
+// Score variables
+int score = 0;
+int rounds = 0;
+
+// Debounce variables
+const unsigned long debounceDelay = 50;
+
+int lastStartReading = HIGH;
+int lastReactReading = HIGH;
+int lastRestartReading = HIGH;
+
+int stableStart = HIGH;
+int stableReact = HIGH;
+int stableRestart = HIGH;
+
+unsigned long startTime = 0;
+unsigned long reactTime = 0;
+unsigned long restartTime = 0;
+
+// Button detection function
+bool checkButton(
+  int pin,
+  int &lastReading,
+  int &stableState,
+  unsigned long &lastChange
+) {
+
+  int reading = digitalRead(pin);
+
+  if (reading != lastReading) {
+    lastChange = millis();
+    lastReading = reading;
+  }
+
+  if (millis() - lastChange >= debounceDelay) {
+
+    if (reading != stableState) {
+
+      stableState = reading;
+
+      if (stableState == LOW) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+// RGB LED control
+void setLED(bool r, bool g, bool b) {
+  digitalWrite(RED, r);
+  digitalWrite(GREEN, g);
+  digitalWrite(BLUE, b);
+}
+
+// Start a new round
+void startRound() {
+
+  lcd.clear();
+  lcd.print("Get Ready...");
+
+  setLED(1, 1, 0);
+
+  randomDelay = random(2000, 6000);
+  waitStart = millis();
+
+  state = WAITING;
+}
+
+// Display results
+void displayResult() {
+
+  lcd.clear();
+
+  lcd.setCursor(0, 0);
+  lcd.print("Time:");
+  lcd.print(reactionTime);
+  lcd.print(" ms");
+
+  lcd.setCursor(0, 1);
+  lcd.print("Score:");
+  lcd.print(score);
+
+  setLED(0, 0, 1);
+}
+
+void setup() {
+
+  // Button setup
+  pinMode(START_BTN, INPUT_PULLUP);
+  pinMode(REACT_BTN, INPUT_PULLUP);
+  pinMode(RESTART_BTN, INPUT_PULLUP);
+
+  // RGB LED setup
+  pinMode(RED, OUTPUT);
+  pinMode(GREEN, OUTPUT);
+  pinMode(BLUE, OUTPUT);
+
+  // LCD setup
+  lcd.begin(16, 2);
+
+  // Random delay initialization
+  randomSeed(analogRead(A5));
+
+  // Initial display
+  lcd.setCursor(0, 0);
+  lcd.print("REACTION TIMER");
+
+  lcd.setCursor(0, 1);
+  lcd.print("Press START");
+
+  setLED(0, 0, 1);
+}
+
+void loop() {
+
+  // Read all buttons
+  bool startPressed = checkButton(
+    START_BTN,
+    lastStartReading,
+    stableStart,
+    startTime
+  );
+
+  bool reactPressed = checkButton(
+    REACT_BTN,
+    lastReactReading,
+    stableReact,
+    reactTime
+  );
+
+  bool restartPressed = checkButton(
+    RESTART_BTN,
+    lastRestartReading,
+    stableRestart,
+    restartTime
+  );
+
+  switch (state) {
+
+    // STATE 1: INITIALIZATION
+    case INITIALIZATION:
+
+      if (startPressed) {
+        startRound();
+      }
+
+      break;
+
+    // STATE 2: WAITING
+    case WAITING:
+
+      if (reactPressed) {
+
+        lcd.clear();
+        lcd.print("TOO EARLY!");
+
+        lcd.setCursor(0, 1);
+        lcd.print("Try Again");
+
+        setLED(1, 0, 0);
+
+        state = RESULT;
+      }
+
+      else if (millis() - waitStart >= randomDelay) {
+
+        lcd.clear();
+        lcd.print("NOW! PRESS");
+
+        setLED(0, 1, 0);
+
+        reactionStart = millis();
+
+        state = ACTIVE;
+      }
+
+      break;
+
+    // STATE 3: ACTIVE
+    case ACTIVE:
+
+      if (reactPressed) {
+
+        reactionTime = millis() - reactionStart;
+
+        rounds++;
+
+        // Score calculation
+        if (reactionTime < 200) {
+          score += 100;
+        }
+
+        else if (reactionTime < 300) {
+          score += 75;
+        }
+
+        else if (reactionTime < 400) {
+          score += 50;
+        }
+
+        else if (reactionTime < 600) {
+          score += 25;
+        }
+
+        displayResult();
+
+        state = RESULT;
+      }
+
+      break;
+
+    // STATE 4: RESULT
+    case RESULT:
+
+      if (restartPressed) {
+        state = RESTART;
+      }
+
+      else if (startPressed) {
+        startRound();
+      }
+
+      break;
+
+    // STATE 5: RESTART
+    case RESTART:
+
+      score = 0;
+      rounds = 0;
+      reactionTime = 0;
+
+      lcd.clear();
+      lcd.print("Game Restarted");
+
+      lcd.setCursor(0, 1);
+      lcd.print("Press START");
+
+      setLED(0, 0, 1);
+
+      state = INITIALIZATION;
+
+      break;
+  }
+}
